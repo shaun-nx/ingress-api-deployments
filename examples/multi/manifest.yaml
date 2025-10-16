@@ -1,0 +1,130 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingress-multi-example
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-v1
+  namespace: ingress-multi-example
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hello-v1
+  template:
+    metadata:
+      labels:
+        app: hello-v1
+    spec:
+      containers:
+      - name: hello-v1
+        image: nginxdemos/hello:latest
+        ports:
+        - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-v1
+  namespace: ingress-multi-example
+spec:
+  selector:
+    app: hello-v1
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-v2
+  namespace: ingress-multi-example
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hello-v2
+  template:
+    metadata:
+      labels:
+        app: hello-v2
+    spec:
+      containers:
+      - name: hello-v2
+        image: nginxdemos/hello:latest
+        ports:
+        - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hello-v2
+  namespace: ingress-multi-example
+spec:
+  selector:
+    app: hello-v2
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+---
+# Primary Ingress with TLS and multiple routes:
+# - "/" -> hello-v1
+# - "/v2" -> hello-v2
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hello-primary
+  namespace: ingress-multi-example
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - multi.127.0.0.1.nip.io
+    secretName: hello-multi-tls
+  rules:
+  - host: multi.127.0.0.1.nip.io
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: hello-v1
+            port:
+              number: 80
+      - path: /v2
+        pathType: Prefix
+        backend:
+          service:
+            name: hello-v2
+            port:
+              number: 80
+---
+# Canary Ingress that adds a routing condition:
+# When header "X-Use-V2: true" is present, route "/" to hello-v2 instead of hello-v1
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hello-canary
+  namespace: ingress-multi-example
+  annotations:
+    nginx.ingress.kubernetes.io/canary: "true"
+    nginx.ingress.kubernetes.io/canary-by-header: "X-Use-V2"
+    nginx.ingress.kubernetes.io/canary-by-header-value: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: multi.127.0.0.1.nip.io
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: hello-v2
+            port:
+              number: 80
